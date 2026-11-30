@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sus-review"
+dynamic = ["version"]
+description = "Is this AI code sus? Diff, complexity and AI review of AI-written changes, plus a study mode that trains you to catch what the AI got wrong."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["lizard>=1.17"]
+keywords = ["code-review", "ai", "complexity", "diff", "learning"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Quality Assurance",
+]
+
+[project.urls]
+Homepage = "https://github.com/ELSATOAH/sus-review"
+Repository = "https://github.com/ELSATOAH/sus-review"
+Issues = "https://github.com/ELSATOAH/sus-review/issues"
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+sus = "sus.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "sus.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+sus = ["ui/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sus review</title>
+<style>
+:root {
+  --bg: #fbfbfa; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e6e5e0;
+  --add: #e6f6ea; --add-ink: #1a7f37; --del: #fdeceb; --del-ink: #c0362c; --hunk: #f1f0ec;
+  --mark: #fff3c4; --mark-edge: #e0a800; --accent: #5b4bdb; --accent-ink: #ffffff;
+  --high: #c0362c; --med: #b86e00; --low: #5f6b7a; --ok: #1a7f37; --watch: #b86e00;
+  --card: #f7f6f3; --focus: #5b4bdb66;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161615; --panel: #1e1e1c; --ink: #ecebe6; --muted: #9c9b94; --line: #2f2f2c;
+    --add: #15301d; --add-ink: #5fd07f; --del: #3a1a18; --del-ink: #ff8a80; --hunk: #262623;
+    --mark: #3d3412; --mark-edge: #e0b400; --accent: #8f83ff; --accent-ink: #101010;
+    --high: #ff7b72; --med: #f0a33a; --low: #9aa6b5; --ok: #5fd07f; --watch: #f0a33a;
+    --card: #252522; --focus: #8f83ff66;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel);
+  color: var(--ink); border-radius: 6px; padding: 5px 11px; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+button.on { outline: 2px solid var(--accent); outline-offset: 1px; font-weight: 600; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--focus); }
+select, input[type=text] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 8px; }
+a { color: var(--accent); }
+header.top { position: sticky; top: 0; z-index: 5; display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+  padding: 10px 18px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.brand { font-weight: 800; letter-spacing: -.5px; font-size: 18px; }
+.chip { font-size: 12px; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.chip.live { color: var(--accent); border-color: var(--accent); }
+.chip.err { color: var(--high); border-color: var(--high); }
+.spacer { flex: 1; }
+.layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0; }
+aside { position: sticky; top: 52px; align-self: start; max-height: calc(100vh - 52px); overflow: auto;
+  padding: 14px 16px 120px; border-right: 1px solid var(--line); }
+aside h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 18px 0 6px; }
+aside ul { list-style: none; margin: 0; padding: 0; }
+aside li { padding: 3px 0; }
+aside li button.linkish { border: 0; background: none; padding: 0; text-align: left; color: var(--ink); }
+aside li button.linkish:hover { color: var(--accent); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.lvl-high { background: var(--high); } .lvl-watch { background: var(--watch); } .lvl-ok { background: var(--ok); }
+.small { font-size: 12px; color: var(--muted); }
+main { padding: 16px 20px 140px; min-width: 0; }
+section.file { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 18px; overflow: hidden; }
+section.file > .fhead { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; padding: 8px 12px;
+  border-bottom: 1px solid var(--line); background: var(--hunk); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; }
+.fhead .path { font-weight: 600; word-break: break-all; }
+.add-n { color: var(--add-ink); } .del-n { color: var(--del-ink); }
+table.diff { width: 100%; border-collapse: collapse; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; table-layout: fixed; }
+table.diff td { padding: 0 8px; vertical-align: top; }
+col.c-no { width: 52px; } col.c-sign { width: 18px; }
+td.no { text-align: right; color: var(--muted); user-select: none; }
+td.no.click { cursor: pointer; }
+td.no.click:hover { color: var(--accent); text-decoration: underline; }
+td.sign { user-select: none; color: var(--muted); }
+td.code { white-space: pre-wrap; word-break: break-word; }
+tr.add { background: var(--add); } tr.add td.sign { color: var(--add-ink); }
+tr.del { background: var(--del); } tr.del td.sign { color: var(--del-ink); }
+tr.hunk td { background: var(--hunk); color: var(--muted); padding: 2px 8px; }
+tr.marked td.code { box-shadow: inset 3px 0 0 var(--mark-edge); background: var(--mark); }
+tr.flagged td.no.new { box-shadow: inset -3px 0 0 var(--high); }
+tr.note > td { padding: 6px 10px 8px 78px; background: var(--panel); }
+.fn { display: inline-block; font: 11px/1.6 system-ui, sans-serif; padding: 0 6px; margin-right: 8px; border-radius: 4px; border: 1px solid; cursor: help; }
+.fn.high { color: var(--high); } .fn.watch { color: var(--watch); } .fn.ok { color: var(--muted); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; margin: 4px 0;
+  font: 13px/1.5 system-ui, sans-serif; max-width: 860px; }
+.card.mine { border-left: 4px solid var(--mark-edge); }
+.card.ai { border-left: 4px solid var(--accent); }
+.card.current { outline: 2px solid var(--accent); outline-offset: 1px; }
+.card .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.card .title { font-weight: 600; }
+.card p { margin: 4px 0; }
+.card .lbl { font-weight: 600; color: var(--muted); }
+.sev { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 4px; color: #fff; }
+.sev.high { background: var(--high); } .sev.medium { background: var(--med); } .sev.low { background: var(--low); }
+.cat { font-size: 11px; padding: 1px 7px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); }
+.caught { color: var(--ok); font-weight: 600; } .missed { color: var(--high); font-weight: 600; }
+.judge { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.editor { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.editor input[type=text] { flex: 1; min-width: 200px; }
+footer.bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--panel); border-top: 1px solid var(--line);
+  padding: 10px 18px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.banner { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; }
+.banner.err { border-color: var(--high); }
+.score { font-size: 28px; font-weight: 800; letter-spacing: -1px; }
+.grid2 { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
+.check { margin: 6px 0; }
+.check .lessons { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.empty { color: var(--muted); padding: 10px 12px; font-style: italic; }
+.help { margin: 0 0 14px; color: var(--muted); }
+@media (max-width: 860px) {
+  .layout { grid-template-columns: 1fr; }
+  aside { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+  main { padding: 12px 8px 160px; }
+  col.c-no { width: 38px; } tr.note > td { padding-left: 12px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="brand">sus</span>
+  <span id="title" class="small"></span>
+  <span class="spacer"></span>
+  <span id="timer" class="chip" title="Active review time (pauses when this tab is hidden)"></span>
+  <span id="mode" class="chip"></span>
+  <span id="aichip" class="chip"></span>
+</header>
+<div class="layout">
+  <aside id="side"></aside>
+  <main id="main"><p class="empty">Loading...</p></main>
+</div>
+<footer class="bar" id="bar"></footer>
+<script>
+"use strict";
+const TOKEN = location.hash.slice(1);
+const TOL = 3;
+const SEV_RANK = { high: 3, medium: 2, low: 1 };
+const VERDICTS = [["ship", "Ship it", "Keep it as it is"], ["fix", "Needs fixes", "Keep it, but fix first"],
+                  ["reject", "Reject", "Throw it away or redo it"]];
+let S = null;            // full state from the server
+let editing = null;      // {file, line, end_line, id?} while the mark editor is open
+let lastClick = null;    // {file, n} for shift-click ranges
+let dirty = false, saveTimer = null, pollTimer = null, stopped = false, failures = 0;
+let focusId = null;      // finding selected with j/k
+
+// ---------- tiny DOM helper: everything is built with textContent, never innerHTML ----------
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+
+async function api(path, body) {
+  const opts = { headers: { "X-Sus-Token": TOKEN } };
+  if (body !== undefined) {
+    opts.method = "POST";
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  let res;
+  try { res = await fetch(path, opts); failures = 0; }
+  catch (e) {  // one blip is not a dead server; three in a row is
+    if (++failures >= 3) { stopped = true; render(); }
+    throw new Error("can't reach sus right now (is it still running?)");
+  }
+  const data = await res.json().catch(() => ({ error: res.statusText }));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+function merge(light) {
+  S.study = light.study; S.ai = light.ai; S.revealed = light.revealed; S.done = light.done;
+}
+
+// ---------- derived values ----------
+const study = () => S.study;
+const isStudy = () => S.study.mode === "study";
+const submitted = () => !!S.study.submitted;
+const finished = () => !!S.study.finished;
+const canMark = () => !finished() && !(isStudy() && submitted());
+const findings = () => (S.revealed && S.ai.status === "done" && S.ai.findings) || [];
+const overlap = (m, f) => m.file === f.file && m.line - TOL <= f.end_line && f.line - TOL <= m.end_line;
+const markFor = (file, n) => study().marks.find(m => m.file === file && m.line <= n && n <= m.end_line);
+const fmtTime = s => { s = Math.floor(s || 0); return Math.floor(s / 60) + "m" + String(s % 60).padStart(2, "0") + "s"; };
+const pct = x => x == null ? "-" : Math.round(x * 100) + "%";
+
+function newMarkId() {
+  let i = study().marks.length + 1;
+  while (study().marks.some(m => m.id === "m" + i)) i++;
+  return "m" + i;
+}
+
+// ---------- timer and draft saving ----------
+setInterval(() => {
+  if (!S || stopped || document.hidden || submitted() || finished()) return;
+  S.study.seconds = (S.study.seconds || 0) + 1;
+  document.getElementById("timer").textContent = fmtTime(S.study.seconds);
+  if (S.study.seconds % 15 === 0) { dirty = true; saveSoon(); }
+}, 1000);
+
+function saveSoon() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveDraft, 700);
+}
+async function saveDraft() {
+  if (!dirty || !S || submitted() || finished() || stopped) return;
+  dirty = false;
+  try { await api("/api/draft", { marks: study().marks, verdict: study().verdict, seconds: study().seconds }); }
+  catch (e) { dirty = true; }
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) { dirty = true; saveDraft(); } });
+
+// ---------- polling the AI ----------
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  if (stopped || finished()) return;
+  if (["pending", "running"].includes(S.ai.status)) pollTimer = setTimeout(poll, 2000);
+}
+async function poll() {
+  let light;
+  try { light = await api("/api/state?light=1"); } catch (e) { schedulePoll(); return; }
+  const changed = light.ai.status !== S.ai.status || light.revealed !== S.revealed;
+  // Never take `study` from a poll: until submit, the page owns marks, verdict and timer.
+  S.ai = light.ai; S.revealed = light.revealed; S.done = light.done;
+  if (changed && !editing) render(); else renderHeader();
+  schedulePoll();
+}
+
+// ---------- actions ----------
+async function act(path, body) {
+  clearTimeout(saveTimer);
+  await saveDraft();  // flush unsaved marks first: the reply replaces the page's copy of the study
+  try { merge(await api(path, body || {})); }
+  catch (e) { alert(e.message); }
+  render(); schedulePoll();
+}
+function submit() {
+  if (!study().verdict) return alert("Pick a verdict first: Ship it, Needs fixes or Reject.");
+  act("/api/submit", { marks: study().marks, verdict: study().verdict, seconds: study().seconds });
+}
+const judge = (id, v) => act("/api/judge", { judgments: { [id]: v } });
+const own = (id, v) => act("/api/judge", { own: { [id]: v } });
+async function finish() {
+  await saveDraft();
+  await act("/api/finish");
+}
+function toQuick() {
+  if (confirm("Show the AI findings now? This review won't count toward your study score.")) act("/api/quick");
+}
+
+function setVerdict(v) {
+  study().verdict = v; dirty = true; saveSoon(); render();
+}
+
+function openEditor(file, n, shift) {
+  if (!canMark()) return;
+  const existing = markFor(file, n);
+  if (existing && !shift) { editing = { ...existing }; }
+  else if (shift && lastClick && lastClick.file === file) {
+    editing = { file, line: Math.min(lastClick.n, n), end_line: Math.max(lastClick.n, n) };
+  } else editing = { file, line: n, end_line: n };
+  lastClick = { file, n };
+  render();
+  const input = document.getElementById("note-input");
+  if (input) input.focus();
+}
+function saveMark(category, note) {
+  const marks = study().marks;
+  if (editing.id) Object.assign(marks.find(m => m.id === editing.id), { category, note });
+  else marks.push({ id: newMarkId(), file: editing.file, line: editing.line, end_line: editing.end_line, category, note });
+  editing = null; dirty = true; saveSoon(); render();
+}
+function removeMark(id) {
+  study().marks = study().marks.filter(m => m.id !== id);
+  editing = null; dirty = true; saveSoon(); render();
+}
+
+function fixPrompt() {
+  const real = findings().filter(f => isStudy() ? study().judgments[f.id] === "real" : study().judgments[f.id] !== "false");
+  const mine = study().marks.filter(m => !findings().some(f => overlap(m, f)) && (study().own[m.id] === "real" || !isStudy()));
+  const lines = [`Fix these problems found while reviewing your last change in ${S.review.repo_name}:`, ""];
+  let i = 1;
+  for (const f of real.sort((a, b) => SEV_RANK[b.severity] - SEV_RANK[a.severity])) {
+    lines.push(`${i++}. ${f.file}:${f.line}${f.end_line > f.line ? "-" + f.end_line : ""} [${f.severity}, ${f.category}] ${f.title}`);
+    if (f.why) lines.push(`   Why: ${f.why}`);
+    if (f.verify) lines.push(`   Check: ${f.verify}`);
+  }
+  for (const m of mine) {
+    lines.push(`${i++}. ${m.file}:${m.line}${m.end_line > m.line ? "-" + m.end_line : ""}${m.category ? " [" + m.category + "]" : ""} ${m.note || "Looks wrong, please check."}`);
+  }
+  if (i === 1) return "";
+  lines.push("", "Fix each with the smallest change that solves it. Where you can, add a test that fails before the fix.");
+  return lines.join("\n");
+}
+async function copyPrompt(btn) {
+  const text = fixPrompt();
+  if (!text) return alert("No confirmed problems to fix.");
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) {
+    const ta = h("textarea", {}, text); document.body.append(ta); ta.select(); document.execCommand("copy"); ta.remove();
+  }
+  btn.textContent = "Copied"; setTimeout(() => (btn.textContent = "Copy fix prompt"), 1500);
+}
+
+// ---------- rendering ----------
+function render() {
+  if (!S) return;
+  renderHeader(); renderSide(); renderMain(); renderBar();
+}
+
+function renderHeader() {
+  const r = S.review, st = r.stats;
+  document.getElementById("title").textContent =
+    `${r.repo_name} · ${st.files} file${st.files === 1 ? "" : "s"} · +${st.added} −${st.removed}`;
+  document.getElementById("timer").textContent = fmtTime(study().seconds);
+  const mode = document.getElementById("mode");
+  mode.textContent = finished() ? "done" : isStudy() ? (submitted() ? "study · judging" : "study · your turn") : "quick";
+  mode.title = isStudy() ? "Study mode: review first, then compare with the AI" : "Quick mode: AI findings shown right away";
+  const chip = document.getElementById("aichip"), a = S.ai;
+  const label = { off: "AI off", pending: "AI starting", running: "AI reviewing…", done: S.revealed ? `AI: ${(a.findings || []).length} finding(s)` : "AI ready (hidden)", error: "AI failed" }[a.status] || a.status;
+  chip.textContent = label;
+  chip.className = "chip" + (a.status === "error" ? " err" : ["pending", "running"].includes(a.status) ? " live" : "");
+  document.title = (stopped ? "stopped · " : "") + `sus · ${r.repo_name}`;
+}
+
+function scrollToId(id) {
+  const el = document.getElementById(id);
+  if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function renderSide() {
+  const side = document.getElementById("side"), r = S.review;
+  side.replaceChildren();
+  const levels = {};
+  for (const c of r.complexity) if ((levels[c.file] || "ok") !== "high") levels[c.file] = c.level === "ok" ? (levels[c.file] || "ok") : c.level;
+
+  side.append(h("h3", {}, "Files"), h("ul", {}, r.files.map((f, i) =>
+    h("li", {}, h("button", { class: "linkish", onclick: () => scrollToId("file-" + i), title: f.path },
+      h("span", { class: "dot lvl-" + (levels[f.path] || "ok") }), short(f.path),
+      h("span", { class: "small" }, `  +${f.added} −${f.removed}`))))));
+
+  side.append(h("h3", { title: "CCN = independent paths through a function = minimum tests to cover every branch" }, "Complexity"));
+  if (!r.complexity.length) side.append(h("p", { class: "small" }, "No functions changed in supported languages."));
+  else side.append(h("ul", {}, r.complexity.slice(0, 12).map(c =>
+    h("li", {}, h("button", { class: "linkish", onclick: () => scrollToId(`fn-${c.file}-${c.start}`), title: c.flags.map(x => x.text).join("; ") || "within limits" },
+      h("span", { class: "dot lvl-" + c.level }), `${c.name}`,
+      h("span", { class: "small" }, ` CCN ${c.ccn}${c.old_ccn != null && c.old_ccn !== c.ccn ? " (was " + c.old_ccn + ")" : c.is_new ? " (new)" : ""}`))))));
+  if (S.revealed && S.ai.big_o && S.ai.big_o.length) {
+    side.append(h("p", { class: "small" }, "AI's big-O notes:"), h("ul", {}, S.ai.big_o.map(b =>
+      h("li", { class: "small" }, h("b", {}, `${b.function}: ${b.big_o}`), ` ${b.note}`))));
+  }
+
+  if (S.revealed && findings().length) {
+    side.append(h("h3", {}, "AI findings"), h("ul", {}, findings().map(f => {
+      const caught = study().marks.some(m => overlap(m, f));
+      return h("li", {}, h("button", { class: "linkish", onclick: () => scrollToId("finding-" + f.id) },
+        h("span", { class: "sev " + f.severity }, f.severity[0].toUpperCase()), " ", f.title,
+        isStudy() ? h("span", { class: caught ? "caught" : "missed" }, caught ? "  ✓" : "  ✗") : null,
+        study().judgments[f.id] ? h("span", { class: "small" }, "  · " + study().judgments[f.id]) : null));
+    })));
+  }
+
+  if (study().score) side.append(scoreCard(study().score));
+
+  const cl = S.checklist;
+  side.append(h("h3", {}, cl.personal ? "Your checklist (what you miss)" : "Checklist"));
+  for (const item of cl.items) {
+    side.append(h("div", { class: "check" },
+      cl.personal ? h("b", {}, `${item.category} · ${item.misses} missed`) : null,
+      h("div", {}, item.check),
+      (item.lessons || []).length ? h("div", { class: "lessons" }, item.lessons.map(l => h("div", {}, "↳ " + l))) : null));
+  }
+}
+
+function scoreCard(sc) {
+  return h("div", { class: "banner" },
+    h("div", { class: "small" }, "Your score"),
+    sc.total ? h("div", { class: "score" }, `${sc.found} / ${sc.total}`) : h("div", { class: "score" }, "clean"),
+    h("div", { class: "grid2 small" }, [  // each cell its own element: adjacent text merges into one grid cell
+      ["caught", sc.total ? pct(sc.recall) + " of real problems" : "nothing real to find"],
+      ["precision", sc.marks ? `${sc.good_marks} of ${sc.marks} marks were real` : "no marks"],
+      ["time", fmtTime(sc.seconds)],
+      ["speed", perHundred(sc.seconds)],
+      ["beat the AI", String((sc.beat_ai || []).length)],
+      ["AI false alarms", String((sc.ai_false || []).length)],
+    ].map(([k, v]) => [h("span", {}, k), h("b", {}, v)])),
+    sc.risky_ship ? h("p", { class: "missed" }, "You said ship, but there was a real high-severity problem.") : null);
+}
+
+const short = p => p.length > 34 ? "…" + p.slice(-33) : p;
+function perHundred(seconds) {
+  const lines = S.review.stats.added + S.review.stats.removed;
+  return seconds && lines ? fmtTime(seconds * 100 / lines) + " per 100 lines" : "-";
+}
+
+function renderMain() {
+  const main = document.getElementById("main"), r = S.review;
+  main.replaceChildren();
+  if (stopped) main.append(h("div", { class: "banner err" }, "sus has stopped. You can close this tab."));
+  main.append(introBanner());
+  const paths = new Set(r.files.map(f => f.path));
+  const stray = findings().filter(f => !paths.has(f.file));
+  if (stray.length) main.append(h("div", { class: "banner" }, h("b", {}, "Findings outside the changed files"), stray.map(findingCard)));
+  r.files.forEach((f, i) => main.append(renderFile(f, i)));
+}
+
+function introBanner() {
+  const a = S.ai;
+  if (finished()) {
+    return h("div", { class: "banner" }, h("b", {}, "Review finished. "),
+      "The baseline moved: the next ", h("code", {}, "sus"), " shows only newer changes. ",
+      h("button", { onclick: e => copyPrompt(e.target) }, "Copy fix prompt"), " for your AI, then close this tab.");
+  }
+  if (a.status === "error") {
+    return h("div", { class: "banner err" }, h("b", {}, "The AI review failed: "), a.error || "unknown error", " ",
+      h("button", { onclick: () => act("/api/retry-ai") }, "Retry"));
+  }
+  if (S.drill && !submitted()) {
+    return h("div", { class: "banner" }, h("b", {}, "Drill. "),
+      `One subtle bug was planted in ${S.drill.function} (from ${S.drill.file}). Find it: click its line number, `,
+      "say why, pick a verdict and lock in. This is a copy; your own files are untouched.");
+  }
+  if (isStudy() && !submitted()) {
+    return h("p", { class: "help" }, "Your turn. Read the change like a reviewer. Click a line number to mark something sus ",
+      "(shift-click for a range). Pick a verdict, then reveal the AI's review to see what you caught and what you missed.");
+  }
+  if (isStudy() && submitted() && ["pending", "running"].includes(a.status)) {
+    return h("div", { class: "banner" }, "Locked in. Waiting for the AI review… it appears here when ready.");
+  }
+  if (S.revealed && a.status === "done") {
+    if (S.drill) {
+      return h("div", { class: "banner" }, h("b", {}, "Drill result. "), a.summary || "",
+        " Read the card below: the lesson is the point. If you missed it, it goes into your checklist.");
+    }
+    return h("div", { class: "banner" }, h("b", {}, "AI summary: "), a.summary || "-",
+      isStudy() && findings().length ? h("div", { class: "small" }, "Judge each finding: the AI can be wrong too. Real ones you missed go into your checklist.") : null);
+  }
+  return h("span");
+}
+
+function renderFile(f, i) {
+  const sec = h("section", { class: "file", id: "file-" + i });
+  const fns = S.review.complexity.filter(c => c.file === f.path);
+  sec.append(h("div", { class: "fhead" },
+    h("span", { class: "path" }, f.status === "renamed" ? `${f.old_path} → ${f.path}` : f.path),
+    h("span", { class: "small" }, f.status),
+    h("span", { class: "add-n" }, "+" + f.added), h("span", { class: "del-n" }, "−" + f.removed)));
+
+  if (f.binary) { sec.append(h("div", { class: "empty" }, "Binary file, not shown.")); return sec; }
+  if (!f.hunks.length) { sec.append(h("div", { class: "empty" }, "No content changes (rename or mode change).")); return sec; }
+
+  // which anchor (new-file line) each note goes under: the last row that carries that anchor
+  const lastRowFor = {};
+  const shown = new Set();
+  for (const hk of f.hunks) for (const ln of hk.lines) { const a = ln.t === "-" ? ln.a : ln.n; lastRowFor[a] = ln; shown.add(a); }
+  const fileFindings = findings().filter(x => x.file === f.path);
+  const notes = {}; const top = [];
+  const put = (anchor, node) => (shown.has(anchor) ? (notes[anchor] = notes[anchor] || []).push(node) : top.push(node));
+  for (const m of study().marks.filter(m => m.file === f.path)) put(m.end_line, markCard(m));
+  for (const x of fileFindings) put(x.end_line, findingCard(x));
+  if (editing && editing.file === f.path) put(editing.end_line, editorRow());
+  for (const c of fns) if (!shown.has(c.start)) top.unshift(fnBadge(c));
+
+  // fixed layout takes widths from the first row, which can be a full-width note: pin them here
+  const table = h("table", { class: "diff" }, h("colgroup", {},
+    h("col", { class: "c-no" }), h("col", { class: "c-no" }), h("col", { class: "c-sign" }), h("col", {})));
+  if (top.length) table.append(h("tr", { class: "note" }, h("td", { colspan: 4 }, top)));
+  const flaggedLines = new Set();
+  for (const x of fileFindings) for (let n = x.line; n <= x.end_line; n++) flaggedLines.add(n);
+  const fnStart = {}; for (const c of fns) fnStart[c.start] = c;
+
+  for (const hk of f.hunks) {
+    table.append(h("tr", { class: "hunk" }, h("td", { colspan: 4 }, `@@ ${hk.section}`)));
+    for (const ln of hk.lines) {
+      const anchor = ln.t === "-" ? ln.a : ln.n;
+      const mark = markFor(f.path, anchor);
+      const cls = { "+": "add", "-": "del", " ": "ctx" }[ln.t] + (mark && ln.t !== "-" ? " marked" : "") + (ln.n && flaggedLines.has(ln.n) ? " flagged" : "");
+      const clickable = canMark();
+      const onNo = e => openEditor(f.path, anchor, e.shiftKey);
+      const badge = ln.n && fnStart[ln.n] ? fnBadge(fnStart[ln.n]) : null;
+      table.append(h("tr", { class: cls },
+        h("td", { class: "no" + (clickable ? " click" : ""), onclick: clickable ? onNo : null, title: clickable ? "Mark as sus" : null }, ln.o ?? ""),
+        h("td", { class: "no new" + (clickable ? " click" : ""), onclick: clickable ? onNo : null, title: clickable ? "Mark as sus" : null }, ln.n ?? ""),
+        h("td", { class: "sign" }, ln.t === " " ? "" : ln.t),
+        h("td", { class: "code" }, badge, ln.s)));
+      if (lastRowFor[anchor] === ln && notes[anchor]) table.append(h("tr", { class: "note" }, h("td", { colspan: 4 }, notes[anchor])));
+    }
+  }
+  sec.append(table);
+  return sec;
+}
+
+function fnBadge(c) {
+  const text = `ƒ ${c.name} · CCN ${c.ccn}` + (c.old_ccn != null && c.old_ccn !== c.ccn ? ` (was ${c.old_ccn})` : c.is_new ? " (new)" : "");
+  const tip = (c.flags.length ? c.flags.map(x => x.text).join("\n") : "within limits") +
+    `\n${c.nloc} lines · ${c.params} params · nesting ${c.depth}\nCCN = paths through the function = tests needed to cover every branch`;
+  return h("span", { class: "fn " + c.level, id: `fn-${c.file}-${c.start}`, title: tip }, text);
+}
+
+function editorRow() {
+  const cats = S.categories;
+  const ex = editing.id ? study().marks.find(m => m.id === editing.id) : null;
+  const sel = h("select", { "aria-label": "What kind of problem" }, h("option", { value: "" }, "what kind?"),
+    cats.map(c => h("option", { value: c, selected: ex && ex.category === c }, c)));
+  const input = h("input", { type: "text", id: "note-input", placeholder: "Why is this sus? (optional)", value: ex ? ex.note : "" });
+  input.addEventListener("keydown", e => { if (e.key === "Enter") saveMark(sel.value, input.value); if (e.key === "Escape") { editing = null; render(); } });
+  return h("div", { class: "card mine" },
+    h("div", { class: "small" }, `Mark line${editing.end_line > editing.line ? "s " + editing.line + "–" + editing.end_line : " " + editing.line}`),
+    h("div", { class: "editor" }, sel, input,
+      h("button", { class: "primary", onclick: () => saveMark(sel.value, input.value) }, "Save"),
+      ex ? h("button", { onclick: () => removeMark(ex.id) }, "Remove") : null,
+      h("button", { onclick: () => { editing = null; render(); } }, "Cancel")));
+}
+
+function markCard(m) {
+  if (editing && editing.id === m.id) return h("span");
+  const matched = findings().filter(f => overlap(m, f));
+  const revealedStudy = S.revealed && isStudy() && S.ai.status === "done";
+  const decision = study().own[m.id];
+  return h("div", { class: "card mine" },
+    h("div", { class: "row" }, h("b", {}, "🚩 your mark"),
+      h("span", { class: "small" }, `line${m.end_line > m.line ? "s " + m.line + "–" + m.end_line : " " + m.line}`),
+      m.category ? h("span", { class: "cat" }, m.category) : null,
+      revealedStudy && matched.length ? h("span", { class: "caught" }, "matches an AI finding") : null,
+      canMark() ? h("button", { onclick: () => { editing = { ...m }; render(); } }, "Edit") : null),
+    m.note ? h("p", {}, m.note) : null,
+    revealedStudy && !matched.length && !finished() ? h("div", {},
+      h("div", { class: "small" }, "The AI didn't flag this. Was it a real problem?"),
+      h("div", { class: "judge" },
+        h("button", { class: decision === "real" ? "on" : "", onclick: () => own(m.id, "real") }, "Real: I beat the AI"),
+        h("button", { class: decision === "withdrawn" ? "on" : "", onclick: () => own(m.id, "withdrawn") }, "Not really, withdraw"))) : null,
+    revealedStudy && !matched.length && finished() && decision ? h("div", { class: "small" }, decision === "real" ? "Counted: you beat the AI here." : "Withdrawn.") : null);
+}
+
+function findingCard(f) {
+  const caught = study().marks.some(m => overlap(m, f));
+  const j = study().judgments[f.id];
+  return h("div", { class: "card ai" + (f.id === focusId ? " current" : ""), id: "finding-" + f.id },
+    h("div", { class: "row" },
+      S.drill ? h("span", { class: "sev high" }, "PLANTED BUG") : h("span", { class: "sev " + f.severity }, f.severity.toUpperCase()),
+      h("span", { class: "cat" }, f.category),
+      h("span", { class: "title" }, f.title),
+      isStudy() ? h("span", { class: caught ? "caught" : "missed" }, caught ? "✓ you caught this" : "✗ you missed this") : null),
+    h("div", { class: "small" }, `${f.file}:${f.line}${f.end_line > f.line ? "–" + f.end_line : ""}`),
+    f.why ? h("p", {}, h("span", { class: "lbl" }, "Why: "), f.why) : null,
+    f.verify ? h("p", {}, h("span", { class: "lbl" }, "Check it yourself: "), f.verify) : null,
+    f.lesson ? h("p", {}, h("span", { class: "lbl" }, "Lesson: "), f.lesson) : null,
+    S.drill ? null :
+    finished() ? (j ? h("div", { class: "small" }, "You judged: " + j) : null) :
+      h("div", { class: "judge" }, h("span", { class: "small" }, "Is it real?"),
+        [["real", "Real problem"], ["false", "False alarm"], ["unsure", "Unsure"]].map(([v, label]) =>
+          h("button", { class: j === v ? "on" : "", onclick: () => judge(f.id, v) }, label))));
+}
+
+function renderBar() {
+  const bar = document.getElementById("bar");
+  bar.replaceChildren();
+  if (stopped) { bar.append(h("span", { class: "small" }, "sus has stopped.")); return; }
+  if (finished()) {
+    bar.append(h("span", {}, "Done."), h("span", { class: "spacer" }),
+      h("button", { class: "primary", onclick: e => copyPrompt(e.target) }, "Copy fix prompt"));
+    return;
+  }
+  const a = S.ai;
+  if (isStudy() && !submitted()) {
+    bar.append(h("span", { class: "small" }, "Your verdict:"),
+      ...VERDICTS.map(([v, label, tip]) => h("button", { class: study().verdict === v ? "on" : "", title: tip, onclick: () => setVerdict(v) }, label)),
+      h("span", { class: "small" }, `${study().marks.length} mark${study().marks.length === 1 ? "" : "s"}`),
+      h("span", { class: "spacer" }),
+      h("button", { onclick: toQuick, title: "Skip studying this one" }, "Just show me"),
+      h("button", { class: "primary", disabled: !study().verdict, onclick: submit }, "Lock in & reveal AI review"));
+    return;
+  }
+  const waiting = ["pending", "running"].includes(a.status);
+  const unjudged = findings().filter(f => !study().judgments[f.id]).length;
+  const needJudging = isStudy() && a.status === "done" && unjudged > 0;
+  bar.append(...[  // native append turns null into the text "null": filter first
+    findings().length > 1 ? h("span", { class: "small", title: "Keyboard shortcuts" },
+      "keys: j/k next/prev" + (S.drill ? "" : " · r real · f false alarm · u unsure") + " · ") : null,
+    waiting ? h("span", { class: "small" }, "AI is reviewing…") :
+      needJudging ? h("span", { class: "small" }, `Judge ${unjudged} more finding${unjudged === 1 ? "" : "s"} to finish.`) :
+        h("span", { class: "small" }, a.status === "error" ? "AI failed: you can still finish." : "Ready to finish."),
+    h("span", { class: "spacer" }),
+    findings().length || study().marks.length ? h("button", { onclick: e => copyPrompt(e.target) }, "Copy fix prompt") : null,
+    h("button", { class: "primary", disabled: waiting || needJudging, onclick: finish },
+      isStudy() ? "Finish & score" : "Mark reviewed")].filter(Boolean));
+}
+
+// ---------- keyboard: j/k move between findings, r/f/u judge the selected one ----------
+document.addEventListener("keydown", e => {
+  if (!S || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, select, textarea")) return;
+  const fs = findings();
+  if (!fs.length) return;
+  let i = fs.findIndex(f => f.id === focusId);
+  if (e.key === "j" || e.key === "k") {
+    i = i < 0 ? 0 : Math.max(0, Math.min(fs.length - 1, i + (e.key === "j" ? 1 : -1)));
+    focusId = fs[i].id; render(); scrollToId("finding-" + focusId);
+  } else if (["r", "f", "u"].includes(e.key) && i >= 0 && !finished() && !S.drill) {
+    const id = fs[i].id;
+    if (i + 1 < fs.length) focusId = fs[i + 1].id;  // judge and move on
+    judge(id, { r: "real", f: "false", u: "unsure" }[e.key]).then(() => scrollToId("finding-" + focusId));
+  }
+});
+
+// ---------- boot ----------
+window.addEventListener("hashchange", () => location.reload());  // a new `sus` run = a new token
+(async function boot() {
+  if (!TOKEN) {
+    document.getElementById("main").replaceChildren(h("p", { class: "empty" }, "Open this page from the link `sus` printed."));
+    return;
+  }
+  try { S = await api("/api/state"); }
+  catch (e) { document.getElementById("main").replaceChildren(h("p", { class: "empty" }, e.message)); return; }
+  render(); schedulePoll();
+})();
+</script>
+</body>
+</html>

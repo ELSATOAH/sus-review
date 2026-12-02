@@ -49,13 +49,12 @@ def test_interrupted_ai_run_is_not_left_running(repo, monkeypatch):
     def boom(*a, **k):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(ai, "ask", boom)
-    with pytest.raises(KeyboardInterrupt):
+    # context(), not undo(): undo() would also drop the fixture's fake AI and call the real `claude`
+    with monkeypatch.context() as m, pytest.raises(KeyboardInterrupt):
+        m.setattr(ai, "ask", boom)
         rv.run_ai(r, base, head)
     state = rv.ai_state(rv.key_for(r, base, head))
     assert state["status"] == "error" and "interrupted" in state["error"]
-    monkeypatch.undo()
-    monkeypatch.setenv("SUS_HOME", rv.home().as_posix())  # keep the same data folder after undo
     assert rv.run_ai(r, base, head)["status"] == "done"   # a retry replaces the error
 
 

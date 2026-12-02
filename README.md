@@ -44,8 +44,8 @@ Needs Python 3.9+ and git. For the default AI review, [Claude Code](https://clau
 (`claude` on your PATH, logged in).
 
 ```
-pipx install git+https://github.com/ELSATOAH/sus-review
-# or: python -m pip install --user git+https://github.com/ELSATOAH/sus-review
+pipx install sus-review
+# or: python -m pip install --user sus-review
 ```
 
 ## Use

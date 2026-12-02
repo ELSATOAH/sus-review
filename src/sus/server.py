@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import socketserver
 import threading
 import time
 import webbrowser
@@ -17,6 +18,12 @@ MAX_BODY = 2_000_000
 MAX_MARKS = 500
 JUDGMENTS = {"real", "false", "unsure"}
 OWN = {"real", "withdrawn"}
+
+
+class _Server(ThreadingHTTPServer):
+    def server_bind(self):  # skips HTTPServer's socket.getfqdn() reverse-DNS lookup, which can stall for seconds on macOS
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def _new_study(mode: str) -> dict:
@@ -271,7 +278,7 @@ def serve(session: Session, port: int = 0, open_browser: bool = True, announce=p
             except Exception as e:  # report, don't crash the server
                 return self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd = _Server(("127.0.0.1", port), Handler)
     httpd.daemon_threads = True
     real_port = httpd.server_address[1]
     allowed_hosts.update({f"127.0.0.1:{real_port}", f"localhost:{real_port}"})

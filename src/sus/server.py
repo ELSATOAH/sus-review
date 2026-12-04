@@ -9,6 +9,7 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
+from urllib.parse import parse_qs
 
 from . import ai as ai_mod
 from . import gitops, score
@@ -16,6 +17,7 @@ from . import review as rv
 
 MAX_BODY = 2_000_000
 MAX_MARKS = 500
+MAX_FILE_LINES = 20_000
 JUDGMENTS = {"real", "false", "unsure"}
 OWN = {"real", "withdrawn"}
 
@@ -84,13 +86,27 @@ class Session:
             ai = {"status": "done", "hidden": True}  # no peeking before your own verdict
         out = {"study": st, "ai": ai, "revealed": revealed, "done": self.done.is_set()}
         if not light:
-            out["review"] = {k: r[k] for k in ("key", "repo", "repo_name", "base", "head", "created",
-                                               "files", "complexity", "stats")}
+            out["review"] = {k: r.get(k) for k in ("key", "repo", "repo_name", "base", "head", "created",
+                                                   "files", "complexity", "stats", "intent")}
             out["checklist"] = score.checklist(rv.history())
             out["ai_enabled"] = self.ai_enabled
             out["categories"] = ai_mod.CATEGORIES
             out["drill"] = r.get("drill")
         return out
+
+    def file_lines(self, path: str) -> list[str]:
+        """The whole new version of a changed file, for "Show whole file"."""
+        if path not in self.paths:
+            raise ValueError("not a file in this change")
+        text = gitops.show(self.repo, self.review["head"], path)
+        if text is None:
+            raise ValueError("this file has no new version")
+        lines = [ln.removesuffix("\r") for ln in text.split("\n")]  # split like git counts lines
+        if lines and lines[-1] == "":
+            lines.pop()
+        if len(lines) > MAX_FILE_LINES:
+            raise ValueError(f"too long to show whole ({len(lines):,} lines)")
+        return lines
 
     # ---- actions --------------------------------------------------------------------------
     def _clean_marks(self, raw) -> list[dict]:
@@ -249,6 +265,14 @@ def serve(session: Session, port: int = 0, open_browser: bool = True, announce=p
                     return self._send(200, session.state(light="light=1" in query))
                 except Exception as e:  # a JSON error beats a dropped connection
                     return self._send(500, {"error": f"{type(e).__name__}: {e}"})
+            if path == "/api/file":
+                if not self._authed():
+                    return self._send(403, {"error": "forbidden"})
+                try:
+                    wanted = parse_qs(query).get("path", [""])[0]
+                    return self._send(200, {"lines": session.file_lines(wanted)})
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
             return self._send(404, {"error": "not found"})
 
         def do_POST(self):

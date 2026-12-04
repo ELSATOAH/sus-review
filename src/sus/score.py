@@ -90,6 +90,7 @@ def history_entry(review: dict, findings: list[dict], finished: str) -> dict:
         "key": review["key"],
         "mode": st["mode"],
         "drill": bool(review.get("drill")),
+        "exercise": (review.get("drill") or {}).get("exercise"),  # built-in drills: least-done goes next
         "lines": review["stats"]["added"] + review["stats"]["removed"],  # to compare speed fairly
         "score": {k: v for k, v in sc.items() if k not in ("caught", "missed", "beat_ai", "ai_false")},
         "missed": [{k: by_id[i][k] for k in keep} for i in sc.get("missed", []) if i in by_id],

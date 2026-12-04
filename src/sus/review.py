@@ -13,10 +13,11 @@ import sys
 import time
 from datetime import datetime, timezone
 
-from . import ai, complexity, diffparse, gitops
+from . import ai, complexity, diffparse, gitops, intent
 from .util import BOOT, NO_WINDOW, config, home, read_json, write_json
 
 VERSION = 1
+KEEP_DAYS = 30  # review files untouched this long are deleted
 
 
 def now() -> str:
@@ -39,6 +40,14 @@ def ai_path(key: str):
     return home() / "reviews" / f"{key}.ai.json"
 
 
+def _asked(repo: str, base: str) -> list[dict]:
+    """Your Claude Code prompts since the last review, when this change starts at that review."""
+    if not config()["read_prompts"] or base != gitops.baseline(repo):
+        return []  # --since/--all/drills: the prompts since the last review don't describe this change
+    since = gitops.baseline_time(repo)
+    return intent.prompts(repo, since) if since else []
+
+
 def build(repo: str, base: str, head: str) -> dict:
     files = diffparse.parse(gitops.diff(repo, base, head))
     cx = complexity.for_change(
@@ -47,7 +56,7 @@ def build(repo: str, base: str, head: str) -> dict:
     return {
         "version": VERSION, "key": key_for(repo, base, head), "repo": repo,
         "repo_name": os.path.basename(repo), "base": base, "head": head, "created": now(),
-        "files": files, "complexity": cx,
+        "files": files, "complexity": cx, "intent": _asked(repo, base),
         "stats": {
             "files": len(files),
             "added": sum(f["added"] for f in files),
@@ -62,9 +71,21 @@ def load_or_build(repo: str, base: str, head: str) -> dict:
     review = read_json(path)
     if isinstance(review, dict) and review.get("version") == VERSION:
         return review
+    prune()
     review = build(repo, base, head)
     write_json(path, review)
     return review
+
+
+def prune(days: int = KEEP_DAYS) -> None:
+    """Delete old review files: each holds a copy of a diff. Scores live on in history.jsonl."""
+    cutoff = time.time() - days * 86400
+    for p in (home() / "reviews").iterdir():
+        try:
+            if p.stat().st_mtime < cutoff:
+                p.unlink()
+        except OSError:
+            pass
 
 
 def save(review: dict) -> None:

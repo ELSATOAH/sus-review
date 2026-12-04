@@ -1,4 +1,5 @@
 """`sus drill`: the AI plants one subtle bug in a real function from your repo; you find it.
+`sus drill --builtin` does the same with a hand-written exercise, offline.
 
 Unlike a normal review, the answer is known: the bug's location comes from diffing the original
 function against the planted version (not from the AI's claim), so the score is objective.
@@ -12,6 +13,7 @@ import random
 import shutil
 import textwrap
 import time
+from collections import Counter
 
 from . import ai, complexity, gitops
 from . import review as rv
@@ -81,6 +83,26 @@ def changed_lines(original: str, planted: str) -> list[int]:
     return sorted(set(out))
 
 
+def original_text(original: str, planted: str) -> str:
+    """The original lines around the planted change, for the reveal ("" if lines were only added)."""
+    a = original.splitlines()
+    ops = [op for op in difflib.SequenceMatcher(None, a, planted.splitlines(), autojunk=False).get_opcodes()
+           if op[0] != "equal"]
+    return "\n".join(a[ops[0][1]:ops[-1][2]]) if ops else ""
+
+
+def _finding(rel: str, src: str, planted: str, data: dict) -> dict:
+    where = changed_lines(src, planted)
+    cat = str(data.get("category", "")).lower()
+    return {
+        "id": "f1", "file": rel, "line": where[0], "end_line": where[-1], "severity": "high",
+        "category": cat if cat in ai.CATEGORIES else "correctness",
+        "title": str(data.get("title") or "planted bug")[:200], "why": str(data.get("why") or ""),
+        "verify": str(data.get("verify") or ""), "lesson": str(data.get("lesson") or ""),
+        "original": original_text(src, planted),
+    }
+
+
 def _strip_fence(code: str) -> str:
     code = code.strip("\n")
     if code.startswith("```"):
@@ -100,18 +122,10 @@ def plant(rel: str, src: str, cfg: dict, cwd: str) -> dict:
     where = changed_lines(src, code)
     if not where:
         raise DrillError("the AI returned the function unchanged")
-    if len(where) > 6 or abs(len(code.splitlines()) - len(src.splitlines())) > 4:
+    # a spread-out change would make most of the function count as "found it" (marks match within 3 lines)
+    if len(where) > 6 or where[-1] - where[0] > 5 or abs(len(code.splitlines()) - len(src.splitlines())) > 4:
         raise DrillError("the AI rewrote too much of the function")
-    cat = str(data.get("category", "")).lower()
-    return {
-        "code": code,
-        "finding": {
-            "id": "f1", "file": rel, "line": where[0], "end_line": where[-1], "severity": "high",
-            "category": cat if cat in ai.CATEGORIES else "correctness",
-            "title": str(data.get("title") or "planted bug")[:200], "why": str(data.get("why") or ""),
-            "verify": str(data.get("verify") or ""), "lesson": str(data.get("lesson") or ""),
-        },
-    }
+    return {"code": code, "finding": _finding(rel, src, code, data)}
 
 
 def _prune() -> None:
@@ -140,22 +154,39 @@ def create(repo: str, only: str | None = None, seed: int | None = None, attempts
     if not chosen:
         raise DrillError(f"could not plant a bug: {last_error}")
     rel, fn, planted = chosen
+    return _setup(rel, planted["code"], planted["finding"], fn["name"], os.path.basename(repo),
+                  {"source_repo": repo}, time.time() - started)
+
+
+def builtin(seed: int | None = None) -> tuple[str, dict]:
+    """A hand-written exercise (no AI, no repo), preferring the ones you have done least."""
+    from .exercises import EXERCISES
+
+    done = Counter(h.get("exercise") for h in rv.history())
+    fewest = min(done[e["id"]] for e in EXERCISES)
+    ex = random.Random(seed).choice([e for e in EXERCISES if done[e["id"]] == fewest])
+    planted = ex["code"].replace(*ex["bug"], 1)
+    return _setup(ex["file"], planted, _finding(ex["file"], ex["code"], planted, ex), ex["function"],
+                  "built-in", {"source_repo": None, "exercise": ex["id"]})
+
+
+def _setup(rel: str, code: str, finding: dict, function: str, source: str, info: dict,
+           seconds: float = 0.0) -> tuple[str, dict]:
+    """Write the planted file into its own throwaway repo and set up a review whose answer is known."""
     _prune()
-    drill_id = time.strftime("%Y%m%d-%H%M%S") + f"-{rng.randrange(16**4):04x}"
-    drill_repo = str(home() / "drills" / drill_id)
+    drill_repo = str(home() / "drills" / (time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(2).hex()))
     target = os.path.join(drill_repo, rel)
     os.makedirs(os.path.dirname(target), exist_ok=True)
     with open(target, "w", encoding="utf-8", newline="\n") as f:
-        f.write(planted["code"])
+        f.write(code)
     gitops.init(drill_repo)
     head = gitops.snapshot(drill_repo)
     review = rv.load_or_build(drill_repo, gitops.EMPTY_TREE, head)
-    review["repo_name"] = f"drill: {fn['name']} ({os.path.basename(repo)})"
-    review["drill"] = {"source_repo": repo, "file": rel, "function": fn["name"]}
+    review["repo_name"] = f"drill: {function} ({source})"
+    review["drill"] = {**info, "file": rel, "function": function}
     rv.save(review)
     write_json(rv.ai_path(review["key"]), {
-        "status": "done", "summary": f"A bug was planted in {fn['name']} from {rel}.",
-        "findings": [planted["finding"]], "big_o": [], "seconds": round(time.time() - started, 1),
-        "finished": rv.now(),
+        "status": "done", "summary": f"A bug was planted in {function} from {rel}.",
+        "findings": [finding], "big_o": [], "seconds": round(seconds, 1), "finished": rv.now(),
     })
     return drill_repo, review

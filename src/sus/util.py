@@ -17,6 +17,7 @@ DEFAULT_CONFIG = {
     "mode": "study",     # default mode for `sus`: study | quick
     "max_diff_kb": 300,  # diff size sent to the AI; larger diffs are cut per file
     "ai_timeout_s": 900,
+    "read_prompts": True,  # show your Claude Code prompts since the last review, and give them to the reviewer
 }
 
 

@@ -44,13 +44,14 @@ def _change(args):
     repo = _repo(args.path)
     base = _base(repo, args)
     head = gitops.snapshot(repo)
+    out = sys.stderr if getattr(args, "json", False) else sys.stdout  # --json: stdout is only JSON
     if base is None:
         gitops.set_baseline(repo, head)
         print("sus: first run here and the repo has no commits. Recorded the current state as reviewed;\n"
-              "     from now on `sus` shows what changes. To review the whole project now: sus --all")
+              "     from now on `sus` shows what changes. To review the whole project now: sus --all", file=out)
         return None
     if base == head:
-        print("sus: nothing changed since your last review.")
+        print("sus: nothing changed since your last review.", file=out)
         return None
     return repo, base, head
 
@@ -102,23 +103,31 @@ def cmd_drill(args) -> int:
     from . import ai, drill
     from .server import Session, serve
 
-    repo = _repo(args.path)
-    only = None
-    if args.file:
-        only = os.path.relpath(os.path.abspath(args.file), repo).replace(os.sep, "/")
-        if only.startswith("../"):
-            _fail(f"{args.file} is not inside {repo}")
-    print("sus: planting one subtle bug in a function from your code (takes ~15s)...", flush=True)
-    try:
-        drill_repo, review = drill.create(repo, only=only)
-    except (drill.DrillError, ai.AIError) as e:
-        _fail(str(e))
+    hint = "\n     To practise without an AI or a repo: sus drill --builtin"
+    if args.builtin:
+        drill_repo, review = drill.builtin()
+    else:
+        repo = gitops.repo_root(args.path)
+        if not repo:
+            _fail(f"{os.path.abspath(args.path)} is not in a git repository." + hint)
+        only = None
+        if args.file:
+            only = os.path.relpath(os.path.abspath(args.file), repo).replace(os.sep, "/")
+            if only.startswith("../"):
+                _fail(f"{args.file} is not inside {repo}")
+        print("sus: planting one subtle bug in a function from your code (takes ~15s)...", flush=True)
+        try:
+            drill_repo, review = drill.create(repo, only=only)
+        except (drill.DrillError, ai.AIError) as e:
+            _fail(str(e) + hint)
     session = Session(drill_repo, review, "study", ai_enabled=True)
     d = review["drill"]
-    print(f"sus: drill on {d['function']} ({d['file']}). Find the bug, mark it, lock in.")
+    print(f"sus: {'built-in ' if args.builtin else ''}drill on {d['function']} ({d['file']}). "
+          "Find the bug, mark it, lock in.")
 
     def announce(url):
-        print(f"     {url}\n     Your own files are untouched; this is a copy.", flush=True)
+        note = "No AI, nothing sent anywhere." if args.builtin else "Your own files are untouched; this is a copy."
+        print(f"     {url}\n     {note}", flush=True)
 
     serve(session, port=args.port, open_browser=not args.no_browser, announce=announce)
     sc = review["study"].get("score")
@@ -139,7 +148,7 @@ def cmd_check(args) -> int:
     if args.json:
         print(json.dumps({
             "changed": True, "repo": repo, "base": base, "head": head, "stats": review["stats"],
-            "complexity": review["complexity"], "ai": ai,
+            "intent": review.get("intent") or [], "complexity": review["complexity"], "ai": ai,
         }, indent=2))
     else:
         _print_check(review, ai)
@@ -190,7 +199,8 @@ def cmd_stats(args) -> int:
         print(json.dumps({"stats": st, "checklist": cl}, indent=2))
         return 0
     if not st["studies"]:
-        print("sus: no study reviews yet. Run `sus` after your AI changes something.")
+        print("sus: no study reviews yet. Run `sus` after your AI changes something,\n"
+              "     or practise right now: sus drill --builtin")
     else:
         print(f"sus: {st['studies']} study review(s), {st['quick']} quick")
         print(f"     catch rate     {_pct(st['recall_last'])} last 10" + _vs(st["recall_prev"], _pct))
@@ -277,6 +287,11 @@ def _print_check(review: dict, ai: dict) -> None:
     print(f"sus check: {review['repo_name']}: {s['files']} file(s), +{s['added']} -{s['removed']}")
     for f in review["files"]:
         print(f"  {f['status']:<9} {f['path']}  +{f['added']} -{f['removed']}")
+    asked = review.get("intent") or []
+    if asked:
+        latest = " ".join(asked[-1]["text"].split())
+        print(f"\nYou asked for ({len(asked)} prompt(s) since your last review), latest: "
+              + (latest[:117] + "..." if len(latest) > 120 else latest))
     hot = [c for c in review["complexity"] if c["level"] != "ok"]
     print(f"\nComplexity: {len(review['complexity'])} changed function(s), {len(hot)} flagged")
     for c in hot:
@@ -337,7 +352,10 @@ def parser() -> argparse.ArgumentParser:
 
     dr = sub.add_parser("drill", help="practice: the AI plants one bug in a function from your code; find it")
     dr.add_argument("path", nargs="?", default=".", help="any folder inside the repo (default: here)")
-    dr.add_argument("--file", help="pick the function from this file")
+    which = dr.add_mutually_exclusive_group()
+    which.add_argument("--file", help="pick the function from this file")
+    which.add_argument("--builtin", action="store_true",
+                       help="a hand-written exercise instead of your code: no AI, no repo, nothing sent anywhere")
     dr.add_argument("--port", type=int, default=0)
     dr.add_argument("--no-browser", action="store_true")
     dr.set_defaults(func=cmd_drill)

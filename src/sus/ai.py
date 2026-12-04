@@ -44,6 +44,12 @@ Fields:
 - big_o: only changed functions whose time complexity is worse than linear or not obvious; say if it matters at realistic sizes.
 Empty lists are fine when the change is clean."""
 
+INTENT = """WHAT THE DEVELOPER ASKED THEIR AI CODING ASSISTANT FOR (their prompts since the last review, oldest first).
+Check the change against these too, with category scope: a clear, concrete request the change does not do
+(severity medium, or high if it was the main point), and changes nobody asked for that could break something.
+Later requests can change earlier ones. Ignore questions, chat and vague wishes. Your findings must
+still point at a file and line: for a missing piece, the line where it should have gone."""
+
 
 class AIError(RuntimeError):
     pass
@@ -52,7 +58,10 @@ class AIError(RuntimeError):
 def build_prompt(review: dict, files: list[dict], max_kb: int) -> str:
     """files: the diff to show the AI (usually with whole-function context)."""
     budget = max_kb * 1024
-    parts = [SCHEMA.replace("{categories}", ", ".join(CATEGORIES)), "", "CHANGED FILES:"]
+    parts = [SCHEMA.replace("{categories}", ", ".join(CATEGORIES))]
+    if review.get("intent"):
+        parts += ["", INTENT] + [f"--- request {i}:\n{p['text']}" for i, p in enumerate(review["intent"], 1)]
+    parts += ["", "CHANGED FILES:"]
     for f in review["files"]:
         moved = f" (from {f['old_path']})" if f["status"] == "renamed" else ""
         parts.append(f"- {f['path']}{moved}: {f['status']}, +{f['added']} -{f['removed']}")

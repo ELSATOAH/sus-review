@@ -116,6 +116,14 @@ def baseline(repo) -> str | None:
         return None
 
 
+def baseline_time(repo) -> int | None:
+    """When the last review was finished (unix seconds), from the baseline commit's date."""
+    try:
+        return int(git(repo, "log", "-1", "--format=%ct", REF).strip())
+    except (GitError, ValueError):
+        return None
+
+
 def head_tree(repo) -> str | None:
     try:
         return tree_of(repo, "HEAD")

@@ -81,6 +81,17 @@ def test_study_flow_hides_reveals_scores_and_moves_baseline(repo):
     assert last["mode"] == "study" and last["score"]["found"] == 1 and last["missed"] == []
 
 
+def test_whole_file_only_for_files_in_the_change(repo):
+    session, t, url, token, _ = _start(repo)
+    code, body = call(url, "/api/file?path=calc.py", token)
+    assert code == 200 and body["lines"] == BRANCHY.splitlines()
+    assert call(url, "/api/file?path=calc.py")[0] == 403                    # no token
+    assert call(url, "/api/file?path=../secret.txt", token)[0] == 400       # not in this change
+    assert call(url, "/api/file?path=.git%2Fconfig", token)[0] == 400
+    session.done.set()
+    t.join(timeout=10)
+
+
 def test_bad_input_is_rejected(repo):
     session, t, url, token, _ = _start(repo)
     assert call(url, "/api/draft", token, {"marks": [{"file": "../secret", "line": 1}]})[0] == 400

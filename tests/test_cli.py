@@ -1,5 +1,6 @@
 import io
 import json
+import os
 
 import pytest
 
@@ -37,6 +38,8 @@ def test_init_check_done_cycle(tmp_path, monkeypatch, capsys):
 
     run(capsys, "done")
     assert "nothing changed" in run(capsys, "check")[1]
+    code, out, err = run(capsys, "check", "--json")
+    assert json.loads(out) == {"changed": False} and "nothing changed" in err  # stdout stays parseable
 
 
 def test_ai_failure_gives_exit_2(repo, monkeypatch, capsys):
@@ -119,6 +122,23 @@ def test_hook_install_is_idempotent_and_keeps_other_settings(tmp_path, capsys):
     with pytest.raises(SystemExit):
         main(["hook", "install"])
     assert settings.read_text(encoding="utf-8") == "{broken"
+
+
+def test_old_review_files_are_pruned(repo, sus_home):
+    old = sus_home / "reviews" / "someone-old.json"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text("{}", encoding="utf-8")
+    os.utime(old, (0, 0))
+    (repo / "calc.py").write_text(BRANCHY, encoding="utf-8")
+    review = rv.load_or_build(str(repo), gitops.head_tree(str(repo)), gitops.snapshot(str(repo)))
+    assert not old.exists() and rv.review_path(review["key"]).exists()
+
+
+def test_drill_outside_a_repo_points_to_builtin(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit):
+        main(["drill"])
+    assert "sus drill --builtin" in capsys.readouterr().err
 
 
 def test_stats_and_default_command(repo, monkeypatch, capsys):

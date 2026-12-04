@@ -100,6 +100,12 @@ footer.bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; backgrou
 .check .lessons { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .empty { color: var(--muted); padding: 10px 12px; font-style: italic; }
 .help { margin: 0 0 14px; color: var(--muted); }
+details.asked summary { cursor: pointer; }
+.ask { white-space: pre-wrap; word-break: break-word; max-height: 9em; overflow: auto; margin-top: 8px; padding: 6px 10px;
+  border-left: 3px solid var(--accent); background: var(--panel); border-radius: 4px; font-size: 13px; }
+pre.orig { margin: 4px 0; padding: 6px 10px; background: var(--add); border-radius: 4px; white-space: pre-wrap;
+  font: 12.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.fhead button.linkish { border: 0; background: none; padding: 0; color: var(--accent); font: 12px system-ui, sans-serif; margin-left: auto; }
 @media (max-width: 860px) {
   .layout { grid-template-columns: 1fr; }
   aside { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
@@ -134,6 +140,8 @@ let editing = null;      // {file, line, end_line, id?} while the mark editor is
 let lastClick = null;    // {file, n} for shift-click ranges
 let dirty = false, saveTimer = null, pollTimer = null, stopped = false, failures = 0;
 let focusId = null;      // finding selected with j/k
+let askOpen = null;      // the "You asked for" box, once the reader opened or closed it
+const fullFile = {};     // path -> the whole new file as lines, or "loading", while "Show whole file" is on
 
 // ---------- tiny DOM helper: everything is built with textContent, never innerHTML ----------
 function h(tag, attrs, ...kids) {
@@ -400,6 +408,7 @@ function renderMain() {
   main.replaceChildren();
   if (stopped) main.append(h("div", { class: "banner err" }, "sus has stopped. You can close this tab."));
   main.append(introBanner());
+  if ((r.intent || []).length) main.append(intentBox(r.intent));
   const paths = new Set(r.files.map(f => f.path));
   const stray = findings().filter(f => !paths.has(f.file));
   if (stray.length) main.append(h("div", { class: "banner" }, h("b", {}, "Findings outside the changed files"), stray.map(findingCard)));
@@ -420,7 +429,8 @@ function introBanner() {
   if (S.drill && !submitted()) {
     return h("div", { class: "banner" }, h("b", {}, "Drill. "),
       `One subtle bug was planted in ${S.drill.function} (from ${S.drill.file}). Find it: click its line number, `,
-      "say why, pick a verdict and lock in. This is a copy; your own files are untouched.");
+      "say why, pick a verdict and lock in. ",
+      S.drill.exercise ? "This is a built-in exercise." : "This is a copy; your own files are untouched.");
   }
   if (isStudy() && !submitted()) {
     return h("p", { class: "help" }, "Your turn. Read the change like a reviewer. Click a line number to mark something sus ",
@@ -440,21 +450,37 @@ function introBanner() {
   return h("span");
 }
 
+function intentBox(asks) {
+  const box = h("details", { class: "banner asked", open: !finished() },
+    h("summary", {}, h("b", {}, "You asked for"),
+      h("span", { class: "small" }, ` · ${asks.length} prompt${asks.length === 1 ? "" : "s"} to Claude Code since your last review. Did it do that, and only that?`)),
+    asks.map(a => h("div", { class: "ask" }, a.text)));
+  box.addEventListener("toggle", () => { askOpen = box.open; });
+  if (askOpen !== null) box.open = askOpen;  // re-renders keep the reader's choice
+  return box;
+}
+
 function renderFile(f, i) {
   const sec = h("section", { class: "file", id: "file-" + i });
   const fns = S.review.complexity.filter(c => c.file === f.path);
+  const full = fullFile[f.path];
+  const canExpand = !f.binary && f.hunks.length && ["modified", "renamed"].includes(f.status);
   sec.append(h("div", { class: "fhead" },
     h("span", { class: "path" }, f.status === "renamed" ? `${f.old_path} → ${f.path}` : f.path),
     h("span", { class: "small" }, f.status),
-    h("span", { class: "add-n" }, "+" + f.added), h("span", { class: "del-n" }, "−" + f.removed)));
+    h("span", { class: "add-n" }, "+" + f.added), h("span", { class: "del-n" }, "−" + f.removed),
+    canExpand ? h("button", { class: "linkish", onclick: () => toggleFull(f.path),
+      title: "The AI reviewer sees whole functions; you can see the whole file" },
+      full === "loading" ? "Loading…" : full ? "Changes only" : "Show whole file") : null));
 
   if (f.binary) { sec.append(h("div", { class: "empty" }, "Binary file, not shown.")); return sec; }
   if (!f.hunks.length) { sec.append(h("div", { class: "empty" }, "No content changes (rename or mode change).")); return sec; }
 
+  const rows = Array.isArray(full) ? wholeFileRows(f, full) : f.hunks.flatMap(hk => [{ hunk: hk.section }, ...hk.lines]);
   // which anchor (new-file line) each note goes under: the last row that carries that anchor
   const lastRowFor = {};
   const shown = new Set();
-  for (const hk of f.hunks) for (const ln of hk.lines) { const a = ln.t === "-" ? ln.a : ln.n; lastRowFor[a] = ln; shown.add(a); }
+  for (const ln of rows) if (!("hunk" in ln)) { const a = ln.t === "-" ? ln.a : ln.n; lastRowFor[a] = ln; shown.add(a); }
   const fileFindings = findings().filter(x => x.file === f.path);
   const notes = {}; const top = [];
   const put = (anchor, node) => (shown.has(anchor) ? (notes[anchor] = notes[anchor] || []).push(node) : top.push(node));
@@ -471,25 +497,50 @@ function renderFile(f, i) {
   for (const x of fileFindings) for (let n = x.line; n <= x.end_line; n++) flaggedLines.add(n);
   const fnStart = {}; for (const c of fns) fnStart[c.start] = c;
 
-  for (const hk of f.hunks) {
-    table.append(h("tr", { class: "hunk" }, h("td", { colspan: 4 }, `@@ ${hk.section}`)));
-    for (const ln of hk.lines) {
-      const anchor = ln.t === "-" ? ln.a : ln.n;
-      const mark = markFor(f.path, anchor);
-      const cls = { "+": "add", "-": "del", " ": "ctx" }[ln.t] + (mark && ln.t !== "-" ? " marked" : "") + (ln.n && flaggedLines.has(ln.n) ? " flagged" : "");
-      const clickable = canMark();
-      const onNo = e => openEditor(f.path, anchor, e.shiftKey);
-      const badge = ln.n && fnStart[ln.n] ? fnBadge(fnStart[ln.n]) : null;
-      table.append(h("tr", { class: cls },
-        h("td", { class: "no" + (clickable ? " click" : ""), onclick: clickable ? onNo : null, title: clickable ? "Mark as sus" : null }, ln.o ?? ""),
-        h("td", { class: "no new" + (clickable ? " click" : ""), onclick: clickable ? onNo : null, title: clickable ? "Mark as sus" : null }, ln.n ?? ""),
-        h("td", { class: "sign" }, ln.t === " " ? "" : ln.t),
-        h("td", { class: "code" }, badge, ln.s)));
-      if (lastRowFor[anchor] === ln && notes[anchor]) table.append(h("tr", { class: "note" }, h("td", { colspan: 4 }, notes[anchor])));
-    }
+  for (const ln of rows) {
+    if ("hunk" in ln) { table.append(h("tr", { class: "hunk" }, h("td", { colspan: 4 }, `@@ ${ln.hunk}`))); continue; }
+    const anchor = ln.t === "-" ? ln.a : ln.n;
+    const mark = markFor(f.path, anchor);
+    const cls = { "+": "add", "-": "del", " ": "ctx" }[ln.t] + (mark && ln.t !== "-" ? " marked" : "") + (ln.n && flaggedLines.has(ln.n) ? " flagged" : "");
+    const clickable = canMark();
+    const onNo = e => openEditor(f.path, anchor, e.shiftKey);
+    const badge = ln.n && fnStart[ln.n] ? fnBadge(fnStart[ln.n]) : null;
+    table.append(h("tr", { class: cls },
+      h("td", { class: "no" + (clickable ? " click" : ""), onclick: clickable ? onNo : null, title: clickable ? "Mark as sus" : null }, ln.o ?? ""),
+      h("td", { class: "no new" + (clickable ? " click" : ""), onclick: clickable ? onNo : null, title: clickable ? "Mark as sus" : null }, ln.n ?? ""),
+      h("td", { class: "sign" }, ln.t === " " ? "" : ln.t),
+      h("td", { class: "code" }, badge, ln.s)));
+    if (lastRowFor[anchor] === ln && notes[anchor]) table.append(h("tr", { class: "note" }, h("td", { colspan: 4 }, notes[anchor])));
   }
   sec.append(table);
   return sec;
+}
+
+// The whole new file with the change merged in: hunk lines as they are, every other line as context.
+function wholeFileRows(f, lines) {
+  const byNew = {}, removedAt = {};
+  for (const hk of f.hunks) for (const ln of hk.lines) {
+    if (ln.t === "-") (removedAt[ln.a] = removedAt[ln.a] || []).push(ln); else byNew[ln.n] = ln;
+  }
+  const out = [];
+  let delta = f.hunks[0].old_start - f.hunks[0].new_start;  // old line = new line + delta between hunks
+  for (let n = 1; n <= lines.length; n++) {
+    out.push(...(removedAt[n] || []));
+    const ln = byNew[n];
+    if (ln && ln.t === " ") delta = ln.o - n;
+    out.push(ln || { t: " ", o: n + delta, n, s: lines[n - 1] });
+  }
+  for (const [a, removed] of Object.entries(removedAt)) if (+a > lines.length) out.push(...removed);  // cut from the end
+  return out;
+}
+
+async function toggleFull(path) {
+  if (fullFile[path] === "loading") return;
+  if (fullFile[path]) { delete fullFile[path]; render(); return; }
+  fullFile[path] = "loading"; render();
+  try { fullFile[path] = (await api("/api/file?path=" + encodeURIComponent(path))).lines; }
+  catch (e) { delete fullFile[path]; alert(e.message); }
+  render();
 }
 
 function fnBadge(c) {
@@ -547,6 +598,8 @@ function findingCard(f) {
     f.why ? h("p", {}, h("span", { class: "lbl" }, "Why: "), f.why) : null,
     f.verify ? h("p", {}, h("span", { class: "lbl" }, "Check it yourself: "), f.verify) : null,
     f.lesson ? h("p", {}, h("span", { class: "lbl" }, "Lesson: "), f.lesson) : null,
+    S.drill && f.original != null ? h("div", {}, h("span", { class: "lbl" }, "Before the bug was planted:"),
+      h("pre", { class: "orig" }, f.original || "(nothing: the planted lines were added)")) : null,
     S.drill ? null :
     finished() ? (j ? h("div", { class: "small" }, "You judged: " + j) : null) :
       h("div", { class: "judge" }, h("span", { class: "small" }, "Is it real?"),

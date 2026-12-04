@@ -15,6 +15,7 @@ def sus_home(tmp_path, monkeypatch):
     monkeypatch.setenv("SUS_HOME", str(home))
     monkeypatch.setenv("SUS_AI_CMD", f'"{sys.executable}" "{FAKE_AI}"')
     monkeypatch.setenv("SUS_CLAUDE_SETTINGS", str(tmp_path / "claude-settings.json"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-config"))  # never read the real transcripts
     for var in ("SUS_INSIDE", "SUS_MODEL", "SUS_MODE", "FAKE_AI_MODE"):
         monkeypatch.delenv(var, raising=False)
     return home
